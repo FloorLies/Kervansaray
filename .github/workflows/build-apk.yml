@@ -1,0 +1,73 @@
+name: Kervansaray APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip'i ac
+        run: |
+          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z"; done
+          if [ -d kervansaray ]; then cp -r kervansaray/. . ; fi
+          ls -la
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot indir
+        run: |
+          V=4.3
+          wget -q https://github.com/godotengine/godot/releases/download/$V-stable/Godot_v$V-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/$V-stable/Godot_v$V-stable_export_templates.tpz
+          unzip -q Godot_v$V-stable_linux.x86_64.zip
+          mv Godot_v$V-stable_linux.x86_64 godot
+          chmod +x godot
+          mkdir -p ~/.local/share/godot/export_templates/$V.stable
+          unzip -q Godot_v$V-stable_export_templates.tpz
+          mv templates/* ~/.local/share/godot/export_templates/$V.stable/
+
+      - name: Imza anahtari
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+
+      - name: Editor ayarlari
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-4.3.tres; do
+          cat > ~/.config/godot/$f <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          done
+
+      - name: Ice aktar
+        run: timeout 600 ./godot --headless --import || timeout 600 ./godot --headless --editor --quit || true
+
+      - name: APK olustur
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          ./godot --headless --export-debug "Android" build/Kervansaray.apk
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kervansaray-APK
+          path: build/Kervansaray.apk
